@@ -1,0 +1,120 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: telemetry-producer
+  namespace: copilot-telemetry
+  labels:
+    app: telemetry-producer
+    component: ingestion
+    version: "1.0.0"
+spec:
+  replicas: 3                       # 3 replicas × 33 tenants each = full tenant coverage
+  selector:
+    matchLabels:
+      app: telemetry-producer
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0             # Zero-downtime deploys — no event loss
+  template:
+    metadata:
+      labels:
+        app: telemetry-producer
+        component: ingestion
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8888"
+    spec:
+      nodeSelector:
+        workload: data-platform
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchExpressions:
+                    - key: app
+                      operator: In
+                      values: [telemetry-producer]
+                topologyKey: kubernetes.io/hostname  # Spread across nodes
+      containers:
+        - name: producer
+          image: copiltlmacr.azurecr.io/telemetry-producer:1.0.0
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 8888
+              name: metrics
+          env:
+            - name: AZURE_EVENTHUB_CONNECTION_STRING
+              valueFrom:
+                secretKeyRef:
+                  name: eventhub-secrets
+                  key: connection-string
+            - name: AZURE_EVENTHUB_NAME
+              valueFrom:
+                configMapKeyRef:
+                  name: app-config
+                  key: EVENTHUB_TELEMETRY_HUB
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              valueFrom:
+                configMapKeyRef:
+                  name: app-config
+                  key: OTEL_ENDPOINT
+            - name: PRODUCER_BATCH_SIZE
+              value: "500"
+            - name: PRODUCER_SEND_INTERVAL_MS
+              value: "1000"
+            - name: EVENTS_PER_SECOND
+              value: "3500"        # 3 replicas × 3500 = ~10.5M events/day
+            - name: LOG_LEVEL
+              value: "INFO"
+          resources:
+            requests:
+              cpu: "500m"
+              memory: "512Mi"
+            limits:
+              cpu: "1000m"
+              memory: "1Gi"
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8888
+            initialDelaySeconds: 30
+            periodSeconds: 30
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 8888
+            initialDelaySeconds: 10
+            periodSeconds: 10
+      serviceAccountName: telemetry-producer-sa
+      terminationGracePeriodSeconds: 60    # Flush in-flight batches on shutdown
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: telemetry-producer-hpa
+  namespace: copilot-telemetry
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: telemetry-producer
+  minReplicas: 2
+  maxReplicas: 10
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type: Utilization
+          averageUtilization: 80

@@ -1,0 +1,21 @@
+# feature_store.yaml — Feast Feature Store configuration
+# Online store: Azure Cache for Redis (low-latency serving for inference)
+# Offline store: ADLS Gen2 Parquet (historical features for RL training)
+
+project: copilot_telemetry_features
+registry: wasbs://feature-store@${STORAGE_ACCOUNT}.blob.core.windows.net/feast/registry.db
+provider: azure
+
+online_store:
+  type: redis
+  connection_string: "${FEAST_REDIS_HOST}:${FEAST_REDIS_PORT},password=${FEAST_REDIS_PASSWORD},ssl=True"
+
+offline_store:
+  type: file
+  # Points to Gold-layer Parquet written by Databricks notebook 03
+  path: abfss://telemetry-lakehouse@${STORAGE_ACCOUNT}.dfs.core.windows.net/feature-store
+
+entity_key_serialization_version: 2
+
+flags:
+  alpha_features: true

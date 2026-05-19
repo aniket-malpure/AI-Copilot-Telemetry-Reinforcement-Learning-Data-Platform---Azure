@@ -1,0 +1,13 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "environment": { "value": "prod" },
+    "location": { "value": "eastus2" },
+    "projectPrefix": { "value": "copilot-tlm" },
+    "aksNodeCount": { "value": 6 },
+    "aksVmSize": { "value": "Standard_D8s_v3" },
+    "eventhubThroughputUnits": { "value": 10 },
+    "databricksManagedRg": { "value": "rg-copilot-tlm-databricks-managed-prod" }
+  }
+}

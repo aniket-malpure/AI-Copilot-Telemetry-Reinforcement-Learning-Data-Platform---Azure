@@ -1,0 +1,20 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: app-config
+  namespace: copilot-telemetry
+data:
+  EVENTHUB_TELEMETRY_HUB: "copilot-telemetry"
+  EVENTHUB_FEEDBACK_HUB: "copilot-feedback"
+  EVENTHUB_ANOMALY_HUB: "pipeline-anomalies"
+  ADLS_CONTAINER: "telemetry-lakehouse"
+  STORAGE_ACCOUNT: "copilottlmadlsprod"
+  BRONZE_PATH: "bronze/telemetry"
+  SILVER_PATH: "silver/telemetry"
+  GOLD_PATH: "gold/session_features"
+  FEAST_REDIS_PORT: "6380"
+  PGVECTOR_DB: "copilot_vectors"
+  PGVECTOR_PORT: "5432"
+  OTEL_ENDPOINT: "http://otel-collector.copilot-telemetry.svc.cluster.local:4317"
+  ENVIRONMENT: "prod"
+  LOG_LEVEL: "INFO"

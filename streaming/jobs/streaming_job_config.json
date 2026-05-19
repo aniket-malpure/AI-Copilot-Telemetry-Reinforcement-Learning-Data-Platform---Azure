@@ -1,0 +1,103 @@
+{
+  "name": "copilot-telemetry-medallion-streaming",
+  "description": "Medallion lakehouse streaming pipeline: EventHubs → Bronze → Silver → Gold → Feature Store",
+  "tags": {
+    "project": "copilot-telemetry-rl-platform",
+    "layer": "streaming",
+    "managed_by": "data-engineering"
+  },
+  "job_clusters": [
+    {
+      "job_cluster_key": "streaming_cluster",
+      "new_cluster": {
+        "spark_version": "14.3.x-scala2.12",
+        "node_type_id": "Standard_D8s_v3",
+        "num_workers": 4,
+        "autoscale": {
+          "min_workers": 2,
+          "max_workers": 8
+        },
+        "spark_conf": {
+          "spark.sql.shuffle.partitions": "200",
+          "spark.databricks.delta.optimizeWrite.enabled": "true",
+          "spark.databricks.delta.autoCompact.enabled": "true",
+          "spark.streaming.backpressure.enabled": "true"
+        },
+        "spark_env_vars": {
+          "ENVIRONMENT": "prod"
+        },
+        "azure_attributes": {
+          "availability": "ON_DEMAND_AZURE",
+          "first_on_demand": 2,
+          "spot_bid_max_price": -1
+        },
+        "init_scripts": [
+          {
+            "workspace": {
+              "destination": "/Shared/init_scripts/install_dependencies.sh"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "tasks": [
+    {
+      "task_key": "bronze_ingestion",
+      "description": "EventHubs → Delta Lake Bronze (always-on streaming)",
+      "job_cluster_key": "streaming_cluster",
+      "notebook_task": {
+        "notebook_path": "/Shared/copilot-telemetry/01_bronze_ingestion",
+        "source": "WORKSPACE"
+      },
+      "timeout_seconds": 0,
+      "max_retries": 3,
+      "retry_on_timeout": true,
+      "libraries": [
+        {"maven": {"coordinates": "com.microsoft.azure:azure-eventhubs-spark_2.12:2.3.22"}},
+        {"pypi": {"package": "azure-eventhub==5.11.5"}},
+        {"pypi": {"package": "opentelemetry-sdk==1.22.0"}}
+      ]
+    },
+    {
+      "task_key": "silver_transformation",
+      "description": "Bronze CDF → Silver cleaned + deduped (5-min trigger)",
+      "depends_on": [{"task_key": "bronze_ingestion"}],
+      "job_cluster_key": "streaming_cluster",
+      "notebook_task": {
+        "notebook_path": "/Shared/copilot-telemetry/02_silver_transformation",
+        "source": "WORKSPACE"
+      },
+      "timeout_seconds": 0,
+      "max_retries": 2
+    },
+    {
+      "task_key": "gold_feature_store",
+      "description": "Silver → Gold session features + Feast offline store (15-min trigger)",
+      "depends_on": [{"task_key": "silver_transformation"}],
+      "job_cluster_key": "streaming_cluster",
+      "notebook_task": {
+        "notebook_path": "/Shared/copilot-telemetry/03_gold_feature_store",
+        "source": "WORKSPACE"
+      },
+      "timeout_seconds": 0,
+      "max_retries": 2
+    }
+  ],
+  "email_notifications": {
+    "on_failure": ["data-engineering@company.com"],
+    "on_duration_warning_threshold_exceeded": ["data-engineering@company.com"]
+  },
+  "health": {
+    "rules": [
+      {
+        "metric": "RUN_DURATION_SECONDS",
+        "op": "GREATER_THAN",
+        "value": 3600
+      }
+    ]
+  },
+  "run_as": {
+    "service_principal_name": "databricks-streaming-sp"
+  }
+}
